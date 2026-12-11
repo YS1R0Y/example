@@ -1,0 +1,358 @@
+Question 1 (40 points)– build the FSM Diagram for the C code:
+Build the FSM diagram that you will later implement in Verilog.  Use the following signals in your FSM:
+-	reg [27:0] i;
+-	reg [27:0] idx;
+-	reg [27:0] x;
+-	reg [27:0] y;
+-	reg [19:0] output1;
+-	reg start; // This will be just read from
+-	reg done; 
+-	reg [27:0] in1; // This will be just read from
+-	reg [27:0] in2; // This will be just read from
+-	reg [27:0] random; // This will be just read from
+and parameters for state names:
+-	S_START, S_DONE, S_INIT, S_DO + the states you define
+
+
+
+Question 2:
+The Verilog Wrapper code (Head down to Question 2 for where you write your Verilog Code):
+/* Note this is a skeleton that calls and sets up signal for your module */
+module ex_wrapper(
+	input 		          		CLOCK_50,
+	//////////// SEG7 //////////
+	output		     [6:0]		HEX0,
+	output		     [6:0]		HEX1,
+	output		     [6:0]		HEX2,
+	output		     [6:0]		HEX3,
+	output		     [6:0]		HEX4,
+	output		     [6:0]		HEX5,
+	//////////// KEY //////////
+	input 		     [3:0]		KEY,
+
+	//////////// LED //////////
+	output		     [9:0]		LEDR,
+
+	//////////// SW //////////
+	input 		     [9:0]		SW
+);
+
+wire clk;
+assign clk = CLOCK_50;
+wire rst;
+assign rst = KEY[0];
+assign LEDR[9] = done;
+
+reg [15:0]value_2_hex;
+
+// See various items out to the hex display - these are numbers to decimal
+fivedigit_decimal_twos_diplay display(
+value_2_hex,
+HEX5,
+HEX4,
+HEX3,
+HEX2,
+HEX1,
+HEX0);
+
+/***********************************************************************
+* This the control for the system
+* 1) It is an FSM that runs your system if you press KEY[1] it starts to run, the second press of KEY[1] reads in1 from the switches, the third press of KEY[1] reads in2 and runs the code showing the output1 when done
+* 2) It shows the algorithmic_ticks, and variables at the end of run (you have tracked) if you press KEY[3] and it cycles through them
+***********************************************************************/
+reg [7:0]V_S;
+reg [7:0]V_NS;
+
+parameter 
+			SYSTEM_S_START 				= 8'd0,
+			SYSTEM_S_WAIT 					= 8'd1,
+			
+			SYSTEM_S_RUN_SYSTEM 			= 8'h10,
+			SYSTEM_S_GET_IN1_WAIT			= 8'h12,
+			SYSTEM_S_GET_IN1				= 8'h13,
+			SYSTEM_S_GET_IN2_WAIT			= 8'h14,
+			SYSTEM_S_GET_IN2				= 8'h15,
+			SYSTEM_S_RUN_START				= 8'h16,
+			SYSTEM_S_WAIT_RUN_DONE			= 8'h17,
+			
+			SYSTEM_S_SHOW_CLOCKS			= 8'h30,
+			SYSTEM_S_SHOW_CLOCKS_DO		= 8'h31,
+			
+			SYSTEM_S_ERROR				= 8'hFF;
+
+/* Flip flops for S and NS with the reset state */
+always @(posedge clk or negedge rst)
+begin
+    if (rst == 1'b0)
+        V_S <= SYSTEM_S_START;
+    else
+        V_S <= V_NS;
+end
+
+/* Combinational always that describes the state transitions */
+always @(*)
+begin
+    case (V_S)
+			SYSTEM_S_START: V_NS = SYSTEM_S_WAIT;
+			SYSTEM_S_WAIT: 	
+				if (KEY[1] == 1'b0)
+					V_NS = SYSTEM_S_RUN_SYSTEM;
+				else if (KEY[3] == 1'b0)
+					V_NS = SYSTEM_S_SHOW_CLOCKS;
+				else
+					V_NS = SYSTEM_S_WAIT;
+			/* RUN your system */
+			SYSTEM_S_RUN_SYSTEM: 
+				if (KEY[1] == 1'b1)
+					V_NS = SYSTEM_S_GET_IN1_WAIT;
+				else
+					V_NS = SYSTEM_S_RUN_SYSTEM;
+			SYSTEM_S_GET_IN1_WAIT:		
+				if (KEY[1] == 1'b0)
+					V_NS = SYSTEM_S_GET_IN1;
+				else
+					V_NS = SYSTEM_S_GET_IN1_WAIT;
+			SYSTEM_S_GET_IN1:
+				if (KEY[1] == 1'b1)
+					V_NS = SYSTEM_S_GET_IN2_WAIT;
+				else
+					V_NS = SYSTEM_S_GET_IN1;
+			SYSTEM_S_GET_IN2_WAIT:
+				if (KEY[1] == 1'b0)
+					V_NS = SYSTEM_S_GET_IN2;
+				else
+					V_NS = SYSTEM_S_GET_IN2_WAIT;
+			SYSTEM_S_GET_IN2: 
+				if (KEY[1] == 1'b1)
+					V_NS = SYSTEM_S_RUN_START;
+				else
+					V_NS = SYSTEM_S_GET_IN2;
+			SYSTEM_S_RUN_START: 
+					V_NS = SYSTEM_S_WAIT_RUN_DONE;
+			SYSTEM_S_WAIT_RUN_DONE:
+				if (done == 1'b1)
+					V_NS = SYSTEM_S_WAIT;
+				else
+				            V_NS = SYSTEM_S_WAIT_RUN_DONE;
+			/* Show clocks to run algroithm */
+			SYSTEM_S_SHOW_CLOCKS: 
+				if (KEY[3] == 1'b1)
+      				            V_NS = SYSTEM_S_SHOW_CLOCKS_DO;
+				else
+					V_NS = SYSTEM_S_SHOW_CLOCKS;
+			SYSTEM_S_SHOW_CLOCKS_DO: 
+V_NS = SYSTEM_S_WAIT;
+		  	default: V_NS = SYSTEM_S_ERROR;
+             endcase
+end
+/* Sequential deal with outputs */
+always @(posedge clk or negedge rst) begin
+    if (rst == 1'b0) 
+    begin
+        	value_2_hex <= 16'd0;
+start <= 1'b0;
+    end
+    else 
+    begin
+	case (V_S)
+		SYSTEM_S_START:
+		begin
+			start <= 1'b0;
+			value_2_hex <= 16'd0;
+		end
+		SYSTEM_S_WAIT: 
+		begin
+			start <= 1'b0;
+		end
+		SYSTEM_S_GET_IN1: 
+begin
+			in1 <= {{22{SW[9]}}, SW[9:0]};
+		end
+		SYSTEM_S_GET_IN2_WAIT: begin
+			value_2_hex <= in1;
+		end
+		SYSTEM_S_GET_IN2: 
+begin
+			in2 <= {{22{SW[9]}}, SW[9:0]};
+		end
+		SYSTEM_S_RUN_START: 		
+		begin
+			value_2_hex <= in2;
+			start <= 1'b1;
+		end
+		SYSTEM_S_WAIT_RUN_DONE: 		
+begin
+			start <= 1'b0;
+			if (done == 1'b1)
+				value_2_hex <= output1;
+		end		
+endcase
+    end
+end
+
+!!!Question 2 (40 points): Where you write your Verilog Code
+/***********************************************************************
+ * YOUR CODE below - noting some of the signals that attach above!!!
+***********************************************************************/
+/* HERE's where you build your C code as an FSM */
+reg [19:0] output1; // this is the final output from the run system
+reg start; // the signal that is set by the above code to start executing your C code
+reg done; // the signal that you turn on when your code completes execution
+reg [15:0] algorithm_ticks; // a record of how many ticks your code takes (KEY[3])
+reg [27:0] in1;
+reg [27:0] in2;
+reg [27:0] random;
+
+reg [7:0] S;
+reg [7:0] NS;
+
+/*
+Parameters for your states 
+Parameters for your FSM */
+parameter      S_START = 			8'd0,
+		S_DONE = 			8'd1,
+		S_INIT = 			8'd2,
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+S_ERROR = 			8'hFF;
+// variables for your C code
+reg [27:0] i;
+reg [27:0] idx;
+reg [27:0] x;
+reg [27:0] y;
+
+/* temp signals if you need them */
+
+
+
+/* instantiated random number generator*/
+random my_idx(
+.clk(clk),
+.rst(rst),
+.srand(36'hC981AB039),
+.init_srand(),
+.random(random));
+
+/* instantiate your modules defined in Question 3 */
+
+
+
+
+
+
+
+
+
+
+/* FSM of your C CODE */
+/* Flip flops for S and NS with the reset state */
+always @(posedge clk or negedge rst)
+begin
+	if (rst == 1'b0)
+		S <= S_START;
+	else
+		S <= NS;
+end
+
+/* 
+The Combinational FSM Code you need to fill in - 
+Combinational always that describes your state transitions.  Note it is ended a few pages down */
+always @(*)
+begin
+	case (S)
+		S_START:
+		begin
+			if (start == 1'b1)
+				NS = S_INIT;
+			else
+				NS = S_START;
+		end
+		S_INIT:
+		begin
+...
+		S_DONE:
+		begin
+			NS = S_DONE;
+		end
+		default: NS = S_ERROR;
+	endcase
+end
+
+/* 
+The sequential Verilog for your FSM 
+sequential deal with outputs – note it is ended a few pages down*/
+always @(posedge clk or negedge rst)
+begin
+	if (rst == 1’b0)
+	begin
+		output1 <= 28’b0;
+		I <= 28’b0;
+		idx <= 28’b0;
+		x <= 28’b0;
+		y <= 28’b0;
+		done <= 1’b0;
+		algorithm_ticks <= 16’d0;
+
+
+
+	end
+	else
+	begin
+		case (S)
+			S_START:
+			begin
+				output1 <= 28’b0;
+				I <= 28’b0;
+				idx <= 28’b0;
+				x <= 28’b0;
+				y <= 28’b0;
+				done <= 1’b0;
+				algorithm_ticks <= 16’d0;
+
+
+
+			end
+			S_INIT:
+			begin
+...
+			S_DONE:
+			begin
+
+			end	
+		endcase
+		
+		if (!(S == S_DONE || S == S_START))
+			algorithm_ticks <= algorithm_ticks + 1’b1;
+	end
+end
+
+endmodule
+
+Question 3 (20 points):
+/* 
+Question 3 – Implement the Verilog for the modules you need to implement in the C code: 
+FUNCTION Descriptions assume x and y are positive numbers and a, b, c, and d, are integers (positive and negative numbers):
+•	? = some_function(?)
+
+your absolute module */
+module some_function (
+
+
